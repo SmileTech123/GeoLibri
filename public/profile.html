@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoLibri - Profilo</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header>
+        <h1>GeoLibri</h1>
+        <nav>
+            <a href="dashboard.html" class="nav-link">Mappa</a>
+            <a href="stats.html" class="d-none nav-link" id="nav-stats">Statistiche</a>
+            
+            <div class="nav-bell-container" onclick="toggleNotifications()">
+                <span class="nav-bell">&#128276;</span>
+                <span id="notif-badge" class="notification-badge d-none">0</span>
+            </div>
+
+            <div class="relative">
+                <div class="nav-avatar" onclick="toggleUserMenu()">
+                    <img id="user-avatar-img" src="" alt="User">
+                </div>
+                <div id="user-menu-dropdown" class="dropdown-menu d-none">
+                    <a href="profile.html">Il mio Profilo</a>
+                    <a href="#" onclick="logout()">Esci</a>
+                </div>
+            </div>
+        </nav>
+    </header>
+    
+    <!-- Notification Modal -->
+    <div id="notification-modal" class="modal-overlay">
+        <div class="modal-content-box">
+            <button onclick="document.getElementById('notification-modal').style.display='none'" class="modal-close-btn">&times;</button>
+            <h3 class="mb-1">Notifiche</h3>
+            <div id="notification-list" class="d-flex flex-col gap-05">
+                <p class="text-muted text-center">Nessuna notifica.</p>
+            </div>
+        </div>
+    </div>
+
+    <main>
+        <div class="dashboard-grid">
+            <!-- Sidebar: Add New Book -->
+            <div class="sidebar">
+                <h3>Nuovo Libro</h3>
+                <form id="form-add-book">
+                    <div class="form-group">
+                        <label>Titolo</label>
+                        <input type="text" id="book-title" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Autore</label>
+                        <input type="text" id="book-author" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Anno</label>
+                        <input type="number" id="book-year">
+                    </div>
+                    <div class="form-group">
+                        <label>Categoria</label>
+                        <input type="text" id="book-category" list="categories">
+                        <datalist id="categories">
+                            <option value="Romanzo">
+                            <option value="Saggistica">
+                            <option value="Scolastico">
+                            <option value="Fumetto">
+                        </datalist>
+                    </div>
+                    <div class="form-group">
+                        <label>Copertina</label>
+                        <input type="file" id="book-cover" accept="image/*">
+                    </div>
+                    <button type="submit">Pubblica</button>
+                </form>
+            </div>
+
+            <!-- Content: My Books List -->
+            <div class="content">
+                <div class="mb-2">
+                    <h2>Libri presi in prestito</h2>
+                    <div id="borrowed-books-list">
+                        <p class="text-muted">Non hai libri in prestito al momento.</p>
+                    </div>
+                </div>
+                <hr class="mb-1">
+                <h2>I Miei Libri Pubblicati</h2>
+                <div class="book-list" id="my-books-grid">
+                    <!-- User books here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Edit Modal (Hidden by default) -->
+        <div id="edit-modal" class="modal-overlay">
+            <div class="modal-content-box" style="max-width:500px;">
+                <h3>Modifica Libro</h3>
+                <form id="form-edit-book">
+                    <input type="hidden" id="edit-book-id">
+                    <div class="form-group">
+                        <label>Titolo</label>
+                        <input type="text" id="edit-title" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Autore</label>
+                        <input type="text" id="edit-author" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Anno</label>
+                        <input type="number" id="edit-year">
+                    </div>
+                    <div class="form-group">
+                        <label>Categoria</label>
+                        <input type="text" id="edit-category">
+                    </div>
+                    <div class="form-group">
+                        <label>Nuova Copertina (Opzionale)</label>
+                        <input type="file" id="edit-cover" accept="image/*">
+                    </div>
+                    <button type="submit">Salva Modifiche</button>
+                    <button type="button" onclick="document.getElementById('edit-modal').style.display='none'" class="btn-secondary mt-05 w-100">Annulla</button>
+                </form>
+            </div>
+        </div>
+    </main>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="js/app.js"></script>
+    <script>
+        const currentUser = JSON.parse(localStorage.getItem('geolibri_user'));
+
+        // Load User Books
+        async function loadMyBooks() {
+            if (!currentUser) return;
+            const res = await fetch(`/api/books?user_id=${currentUser.id}`);
+            const json = await res.json();
+            
+            const grid = document.getElementById('my-books-grid');
+            grid.innerHTML = '';
+            
+            if (json.data.length === 0) {
+                grid.innerHTML = '<p>Non hai ancora pubblicato nessun libro.</p>';
+                return;
+            }
+
+            json.data.forEach(book => {
+                const card = document.createElement('div');
+                card.className = 'book-card';
+                
+                let statusHtml = '';
+                if (book.loan_status === 'accepted') {
+                    const endDate = new Date(book.loan_end_date).toLocaleDateString();
+                    statusHtml = `<div class="mt-05 text-sm" style="color:var(--accent-color); font-weight:bold;">
+                        In prestito a @${book.borrower_name}<br>
+                        <small class="text-muted">Fino al: ${endDate}</small>
+                    </div>`;
+                }
+
+                card.innerHTML = `
+                    <img src="${book.image_path}" alt="${book.title}">
+                    <div class="book-info">
+                        <div class="book-title text-truncate" title="${book.title}">${book.title}</div>
+                        <div class="book-author">${book.author}</div>
+                        ${statusHtml}
+                        <div class="mt-1 d-flex gap-05">
+                            <button onclick='openEditModal(${JSON.stringify(book)})' class="btn-warning btn-sm">Modifica</button>
+                            <button onclick="deleteBook(${book.id})" class="btn-danger btn-sm" ${book.loan_status === 'accepted' ? 'disabled style="opacity:0.5; cursor:not-allowed;" title="Non puoi eliminare un libro in prestito"' : ''}>Elimina</button>
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        // Add Book
+        document.getElementById('form-add-book').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser) return window.location.href = 'index.html';
+
+            const formData = new FormData();
+            formData.append('user_id', currentUser.id);
+            formData.append('title', document.getElementById('book-title').value);
+            formData.append('author', document.getElementById('book-author').value);
+            formData.append('year', document.getElementById('book-year').value);
+            formData.append('category', document.getElementById('book-category').value);
+            
+            const fileInput = document.getElementById('book-cover');
+            if (fileInput.files[0]) {
+                formData.append('cover', fileInput.files[0]);
+            }
+
+            try {
+                // Use authFetch from app.js
+                const res = await authFetch('/api/books', { method: 'POST', body: formData });
+                if (res && res.ok) {
+                    alert('Libro aggiunto!');
+                    document.getElementById('form-add-book').reset();
+                    loadMyBooks(); // Refresh list
+                }
+            } catch (err) { console.error(err); }
+        });
+
+        // Edit Book Logic
+        function openEditModal(book) {
+            document.getElementById('edit-book-id').value = book.id;
+            document.getElementById('edit-title').value = book.title;
+            document.getElementById('edit-author').value = book.author;
+            document.getElementById('edit-year').value = book.year;
+            document.getElementById('edit-category').value = book.category;
+            document.getElementById('edit-modal').style.display = 'block';
+        }
+
+        document.getElementById('form-edit-book').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('edit-book-id').value;
+            const formData = new FormData();
+            formData.append('title', document.getElementById('edit-title').value);
+            formData.append('author', document.getElementById('edit-author').value);
+            formData.append('year', document.getElementById('edit-year').value);
+            formData.append('category', document.getElementById('edit-category').value);
+            
+            const fileInput = document.getElementById('edit-cover');
+            if (fileInput.files[0]) formData.append('cover', fileInput.files[0]);
+
+            const res = await authFetch(`/api/books/${id}`, { method: 'PUT', body: formData });
+            if (res && res.ok) {
+                alert('Libro aggiornato!');
+                document.getElementById('edit-modal').style.display = 'none';
+                loadMyBooks();
+            }
+        });
+
+        // Delete Book
+        async function deleteBook(id) {
+            if (!confirm('Sei sicuro di voler eliminare questo libro?')) return;
+            const res = await authFetch(`/api/books/${id}`, { method: 'DELETE' });
+            if (res && res.ok) {
+                loadMyBooks();
+            }
+        }
+
+        // Init
+        loadMyBooks();
+    </script>
+</body>
+</html>
